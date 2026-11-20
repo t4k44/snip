@@ -6,7 +6,6 @@ from sqlite_utils.db import NotFoundError
 import snip.constants as C
 from snip.models import DEFAULT_CURSOR_MARK, PLACEHOLDER_RE, AbbrFlag
 
-
 DEFAULT_NVIM_TAGS = ["all", "gitcommit", "python", "sh", "sql", "text"]
 
 
