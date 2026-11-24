@@ -1,6 +1,6 @@
 [project]
 name        = "snip"
-version     = "0.7.0"
+version     = "0.7.1"
 description = "snippets utils"
 readme      = "README.md"
 authors     = [
@@ -8,7 +8,7 @@ authors     = [
 ]
 requires-python = ">=3.14"
 dependencies = [
-    "pyutils",
+    "pyutils @ git+https://github.com/t4k44/pyutils.git@0.1.2",
     "rich>=14.3.3",
     "sqlite-utils>=3.38",
     "textual>=8.2.5",
@@ -53,14 +53,8 @@ ignore = [
 # Black互換のフォーマッタを有効化
 quote-style = "double"
 
-[tool.uv.sources]
-pyutils = { path = "../pyutils", editable = true }
-
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = [
-  "S101",   # assert の使用を許可
-  "ARG",    # 未使用の引数を許可（fixture用）
-  "F811",   # 再定義を許可（fixture用）
   "E501",   # 長いテストデータを許可
 ]
 

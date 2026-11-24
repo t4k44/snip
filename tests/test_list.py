@@ -122,3 +122,49 @@ def test_nvim_fmta_nodes_are_unique(init_db, mock_paths):
     content = (mock_paths["nvim_snip"] / "python.lua").read_text()
     assert "{ i(1), i(2) }" in content
     assert content.count("i(1)") == 1
+
+
+def test_fish_abbr_empty_overwrites_stale_file(init_db, mock_paths):
+    stale = mock_paths["fish_abbr"]
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("abbr --add -- old 'old body'\n")
+    result = runner.invoke(app, ["list", "fish"])
+    assert result.exit_code == 0
+    content = stale.read_text()
+    assert "old" not in content
+    assert content.startswith("#")
+
+def test_nvim_fmta_keeps_literal_percent(init_db, mock_paths):
+    init_db[C.TABLE].insert(
+        {"trigger": "pf", "body": 'print("%s" % <1>)', "tags": ["python"], "mode": "fmta"},
+        pk="id")
+    result = runner.invoke(app, ["list", "nvim"])
+    assert result.exit_code == 0
+    content = (mock_paths["nvim_snip"] / "python.lua").read_text()
+    assert 'print("%s" % <1>)' in content
+
+def test_skk_merges_duplicate_trigger_and_skips_slash(init_db, mock_paths):
+    init_db[C.TABLE].insert({"trigger": "mail", "body": "a@b.c", "tags": ["skk"]}, pk="id")
+    init_db[C.TABLE].insert({"trigger": "mail", "body": "d@e.f", "tags": ["skk"]}, pk="id")
+    init_db[C.TABLE].insert({"trigger": "bad", "body": "a/b", "tags": ["skk"]}, pk="id")
+    result = runner.invoke(app, ["list", "skk"])
+    assert result.exit_code == 0
+    content = mock_paths["skk_abbr"].read_text()
+    assert "mail /a@b.c/d@e.f/" in content
+    assert "bad" not in content
+
+def test_nvim_tag_add_and_delete(init_db, mock_paths):
+    assert runner.invoke(app, ["list", "tag-add", "rust"]).exit_code == 0
+    assert runner.invoke(app, ["list", "tag-add", "rust"]).exit_code == 1
+    assert runner.invoke(app, ["list", "tag-add", "../evil"]).exit_code == 2
+
+    init_db[C.TABLE].insert(
+        {"trigger": "fn", "body": "fn <1>() {}", "tags": ["rust"], "mode": "fmta"}, pk="id")
+    assert runner.invoke(app, ["list", "nvim"]).exit_code == 0
+    assert (mock_paths["nvim_snip"] / "rust.lua").exists()
+
+    assert runner.invoke(app, ["list", "tag-delete", "rust"]).exit_code == 0
+    # ファイルは消さず、次回生成時に警告する
+    result = runner.invoke(app, ["list", "nvim"])
+    assert result.exit_code == 0
+    assert "生成対象外" in result.output

@@ -30,15 +30,6 @@ def mock_get_db(mocker, db):
     mocker.patch("snip.editor.get_db", side_effect=_mocked_get_db)
     return _mocked_get_db
 
-@pytest.fixture(autouse=True)
-def mock_stdin(mocker):
-    """
-    Mock sys.stdin.isatty to return True.
-    Note: CliRunner often replaces stdin, so tests requiring specific stdin
-    behavior should use the 'input' parameter in runner.invoke().
-    """
-    mocker.patch("sys.stdin.isatty", return_value=True)
-
 @pytest.fixture
 def init_db(db):
     """Initialize the database with the real (production) schema."""
@@ -56,4 +47,6 @@ def mock_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "FISH_ABBR", paths["fish_abbr"])
     monkeypatch.setattr(C, "NVIM_SNIP", paths["nvim_snip"])
     monkeypatch.setattr(C, "SKK_ABBR",  paths["skk_abbr"])
+    # main の callback が実ホームにディレクトリを作らないよう DB_PATH も差し替える
+    monkeypatch.setattr(C, "DB_PATH", tmp_path / "snip")
     return paths

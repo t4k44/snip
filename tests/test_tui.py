@@ -77,3 +77,36 @@ def test_tui_get(init_db):
 def test_tui_get_missing(init_db):
     result = runner.invoke(app, ["tui", "get", "999"])
     assert result.exit_code == 1
+
+
+def test_tui_list_empty_outputs_nothing(init_db):
+    result = runner.invoke(app, ["tui", "list", "nothing"])
+    assert result.exit_code == 0
+    assert result.stdout == ""
+
+def test_tui_list_sanitizes_tabs_and_bad_tags(init_db):
+    init_db[C.TABLE].insert(
+        {"trigger": "a\tb", "body": "x\ty", "tags": ["test"]}, pk="id")
+    result = runner.invoke(app, ["tui", "list", "test"])
+    assert result.exit_code == 0
+    fields = result.stdout.strip().split("\t")
+    assert len(fields) == 5
+    assert fields[1] == "a b"
+
+
+def test_tui_list_lang_column(init_db):
+    # 明示した lang が最優先
+    init_db[C.TABLE].insert(
+        {"trigger": "a", "body": "x", "tags": ["fish", "python"], "lang": "rust"}, pk="id")
+    # lang 未指定なら、タグの中の既知の言語タグ(先頭でなくてよい)を採用
+    init_db[C.TABLE].insert(
+        {"trigger": "b", "body": "y", "tags": ["fish", "python"]}, pk="id")
+    # どちらも無ければ txt
+    init_db[C.TABLE].insert(
+        {"trigger": "c", "body": "z", "tags": ["fish"]}, pk="id")
+
+    result = runner.invoke(app, ["tui", "list", "fish"])
+    assert result.exit_code == 0
+    langs = {line.split("\t")[1]: line.split("\t")[4]
+             for line in result.stdout.strip().splitlines()}
+    assert langs == {"a": "rust", "b": "python", "c": "txt"}

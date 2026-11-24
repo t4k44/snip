@@ -5,8 +5,8 @@
 ## Features
 
 - **スニペットの追加・編集**: コマンドラインから簡単にスニペットを追加・更新できます。
-- **FZF連携**: `fzf`を使ってインタラクティブにスニペットを検索し、選択したスニペットを標準出力に展開します。
-    - [ ] scripts/snip_fzf.fish の説明
+- **FZF連携**: `sk`（skim）を使ってインタラクティブにスニペットを検索し、選択したスニペットをコマンドラインに挿入します。
+  - fish用の連携関数は [scripts/snip_fzf.fish](scripts/snip_fzf.fish) を参照（下記「`snip_fzf` (fish連携)」）。
 - **Rofi連携**: `rofi`を使ってスニペットを選択し、クリップボード経由でコピー＆ペーストします。
 - **fish abbr連携**: fish shellのabbr（略語）としてスニペットを自動生成します。
 - **Neovim (LuaSnip)連携**: NeovimのLuaSnip形式でスニペットを自動生成します。
@@ -16,6 +16,10 @@
 ## Installation
 
 ```bash
+uv tool install git+https://github.com/t4k44/snip.git
+
+# or
+
 git clone git@github.com:t4k44/snip.git
 cd snip
 uv tool install .
@@ -27,18 +31,37 @@ uv tool install .
 
 ```bash
 # スニペットの追加 (引数または標準入力)
-snip add trigger_name "body content" -t tag1,tag2 -m "memo"
-echo "multiline body" | snip add trigger_name -t tag1
+snip add TRIGGER_NAME "BODY CONTENT" -t TAG1,TAG2 -m "MEMO"
+echo "multiline body" | snip add TRIGGER_NAME -t TAG1
 
 # スニペットの編集 (ID指定)
-snip edit 123 --body "new body" --tags new_tag
+snip edit 123 --body "NEW BODY" --tags NEW_TAG
 
 # 標準入力から body を更新
-echo "new body" | snip edit 123 --body -
+echo "NEW BODY" | snip edit 123 --body -
 
-# スニペットの削除
+# スニペットの削除 (論理削除。snip restore 123 で戻せる)
 snip delete 123
+
+# DBの点検 (不正なtags、空のtrigger/body、重複triggerなど)
+snip doctor
+
+# 論理削除したスニペットの完全削除 (ID省略で全件、確認あり)
+snip purge [123]
 ```
+
+`add` / `edit` の主なオプション:
+
+- `-t, --tags TAG1,TAG2`: タグ（カンマ区切り）
+- `-m, --memo TEXT`: メモ
+- `-M, --mode t|fmta|raw`: Neovim (LuaSnip) 用モード（空文字で解除）
+- `-a, --abbr / --no-abbr`: fish abbr を有効化
+- `-p, --position / --no-position`: fish abbr の anywhere 化
+- `-c, --cursor / --no-cursor`: fish abbr のカーソル位置指定
+- `-C, --csr-mark MARK`: カーソル位置指定マーク（既定 `%`、空文字で解除）
+- `-l, --lang LANG`: プレビュー色付け用の言語（未指定時はタグから推定、空文字で解除）
+
+abbr 系フラグは、指定したものだけが変更され、他は保持されます。
 
 ### `list` コマンド
 
@@ -46,15 +69,25 @@ snip delete 123
 
 ```bash
 # 指定したタグのチートシートを表示
-snip list cheat-sheet my_tag    # 短縮形 cs
+snip list cheat-sheet MY_TAG    # 短縮形 cs
 
 # fish shell の略語 (abbr) ファイルを生成
 snip list fish
+
+# SKK辞書 / Neovim (LuaSnip) 用ファイルを生成
+snip list skk
+snip list nvim
+
+# nvim用タグ (tagsテーブル) の管理。ここにあるタグだけ <tag>.lua が生成される
+snip list tags
+snip list tag-add rust
+snip list tag-delete rust
 ```
 
 ### `tui` コマンド (fzf/sk等との連携用)
 
 TUIセレクタ（`fzf`や`sk`）から呼び出すための低レベルコマンドです。
+参考: `./scripts/snip_fzf.fish`
 
 ```bash
 # fzfに渡すためのタブ区切り一覧を出力
@@ -69,6 +102,36 @@ snip tui get 123
 # 指定IDのスニペット本文を編集
 snip tui edit 123
 ```
+
+### snip_fzf (fish連携)
+
+scripts/snip_fzf.fishは、snip tui系コマンドとsk (skim) を組み合わせたfish関数です。スニペットの検索・挿入・編集・削除を一つのセレクタ上で行えます。
+
+#### 準備
+
+```fish
+mkdir -p ~/.config/fish/functions
+cp scripts/{snip_fzf,_debug_log}.fish ~/.config/fish/functions/
+```
+
+- `sk` (skim) を使用しています。`fzf`とオプションの互換性が高く、冒頭の `set cmd sk` を置き換えることで動作する見込みです（未検証）。
+
+#### 使い方
+
+```fish
+snip_fzf          # タグ fish のスニペットを表示
+snip_fzf python   # 引数は snip tui list にそのまま渡される
+bind \cs snip_fzf # キーバインド例 (config.fish)
+```
+
+| キー | 動作 |
+| --- | --- |
+| Enter | snip tui get IDで本文を取得し、コマンドラインに挿入（使用回数が加算される） |
+| Ctrl-e | snip tui edit IDでTUIエディタを開く。終了後に一覧へ戻る |
+| Ctrl-d | snip delete IDで削除。終了後に一覧へ戻る |
+
+右側のプレビューにはsnip tui preview IDの結果（本文・メモ・タグ）が表示されます。
+
 
 ### `gui` コマンド
 
@@ -85,7 +148,7 @@ snip gui pop TAG
 - `src/snip/models.py`: `AbbrFlag` などの共通定数。
 - `src/snip/editor.py`: `snip tui edit` 用の Textual エディタ。
 - `src/snip/snippets.py`: `add`, `edit`, `delete` コマンドの実装。
-- `src/snip/list.py`: `list cs`, `list fish` コマンドの実装。
+- `src/snip/list.py`: `list cs`, `list fish`, `list skk`, `list nvim`, nvim用タグ管理コマンドの実装。
 - `src/snip/tui.py`: `fzf`連携用のサブコマンド群。
 - `src/snip/gui.py`: `rofi`連携用のサブコマンド。
 - `src/snip/utils.py`: 共通のユーティリティ関数。

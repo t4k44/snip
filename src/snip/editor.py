@@ -1,5 +1,3 @@
-import json
-
 from pyutils.logger import setup_logger
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -7,7 +5,7 @@ from textual.widgets import Button, Footer, Header, Input, Label, SelectionList,
 
 import snip.constants as C
 from snip.models import AbbrFlag
-from snip.utils import find_row, get_db
+from snip.utils import find_row, get_db, parse_tags
 
 logger = setup_logger(__name__)
 
@@ -19,12 +17,14 @@ class SnippetEditor(Static):
         ("alt+m", "focus_memo"),
         ("alt+g", "focus_tags"),
         ("alt+a", "focus_abbr"),
+        ("alt+l", "focus_lang"),
     ]
 
     def __init__(self, data, **kwargs):
         super().__init__(**kwargs)
         self.data = data or {}
-        logger.debug(f"SnippetEditor.__init__: initial_data={self.data}")
+        logger.debug(f"SnippetEditor.__init__: id={self.data.get('id')}")
+        self.tags_raw = None   # tags が解釈できない場合の元の値(保存時に保持する)
 
     def compose(self) -> ComposeResult:
         with VerticalScroll():
@@ -39,10 +39,11 @@ class SnippetEditor(Static):
 
             raw_tags = self.data.get("tags")
             try:
-                tags_list = json.loads(raw_tags) if raw_tags else []
-                tags_str = ','.join(tags_list)
-            except (json.JSONDecodeError, TypeError):
-                tags_str = ""
+                tags_str = ','.join(parse_tags(raw_tags, strict=True))
+            except ValueError:
+                # 解釈できない tags は、編集されなければ元の値を保持する
+                self.tags_raw = raw_tags
+                tags_str = raw_tags if isinstance(raw_tags, str) else ""
             yield Label("Ta[u]g[/u]s:")
             yield Input(id="snippet-tags", value=tags_str, placeholder="タグをカンマ区切りで入力")
 
@@ -55,11 +56,16 @@ class SnippetEditor(Static):
             yield Label("[u]A[/u]bbr:")
             yield SelectionList(*selection, id="snippet-abbr")
 
+            yield Label("[u]L[/u]ang:")
+            yield Input(id="snippet-lang", value=self.data.get("lang") or "",
+                        placeholder="プレビュー色付け用の言語 (例: python)")
+
     def action_focus_trig(self) -> None: self.query_one("#snippet-trigger").focus()
     def action_focus_body(self) -> None: self.query_one("#snippet-body").focus()
     def action_focus_memo(self) -> None: self.query_one("#snippet-memo").focus()
     def action_focus_tags(self) -> None: self.query_one("#snippet-tags").focus()
     def action_focus_abbr(self) -> None: self.query_one("#snippet-abbr").focus()
+    def action_focus_lang(self) -> None: self.query_one("#snippet-lang").focus()
 
 
 class SnippetApp(App):
@@ -102,7 +108,11 @@ class SnippetApp(App):
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "save-btn":
             raw_tags = self.query_one("#snippet-tags", Input).value
-            tags_list = [t.strip() for t in raw_tags.split(",") if t.strip()]
+            editor = self.query_one(SnippetEditor)
+            if editor.tags_raw is not None and raw_tags == editor.tags_raw:
+                tags_value = editor.tags_raw   # 壊れた tags をそのまま保持する
+            else:
+                tags_value = [t.strip() for t in raw_tags.split(",") if t.strip()]
 
             # Position/Cursor は abbr 有効が前提 (snippets.py と同じ補正)
             abbr = AbbrFlag(sum(self.query_one("#snippet-abbr", SelectionList).selected))
@@ -113,13 +123,22 @@ class SnippetApp(App):
                 "trigger": self.query_one("#snippet-trigger", Input).value,
                 "body":    self.query_one("#snippet-body", TextArea).text,
                 "memo":    self.query_one("#snippet-memo", TextArea).text,
-                "tags":    tags_list,
+                "tags":    tags_value,
                 "abbr":    int(abbr),
+                "lang":    self.query_one("#snippet-lang", Input).value.strip() or None,
             }
-            logger.debug(f"save-btn pressed. data={updated_data}")
+            logger.debug(f"save-btn pressed. id={self.row_id}")
 
-            with get_db() as db:
-                db[C.TABLE].update(self.row_id, updated_data)
+            try:
+                with get_db() as db:
+                    if find_row(db, self.row_id) is None:
+                        raise LookupError(f"id={self.row_id} は存在しません")
+                    db[C.TABLE].update(self.row_id, updated_data)
+            except Exception as e:
+                # 保存に失敗してもアプリを閉じず、編集内容を残す
+                logger.error(f"save failed: {e}")
+                self.notify(f"保存に失敗しました: {e}", severity="error")
+                return
 
             self.notify(f"保存しました: {updated_data['trigger']}")
             self.exit()

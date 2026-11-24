@@ -47,7 +47,10 @@ def test_gui_pop_cancelled(init_db, mocker):
     assert result.exit_code == 0
 
 def test_gui_pop_garbage_output(init_db, mocker):
-    mock_rofi = mocker.Mock(returncode=0, stdout="")
-    mocker.patch("subprocess.run", return_value=mock_rofi)
-    result = runner.invoke(app, ["gui", "pop", "gui"])
-    assert result.exit_code == 0
+    for stdout in ("", "garbage", "typed by hand\t9999"):
+        mock_rofi = mocker.Mock(returncode=0, stdout=stdout)
+        mock_run = mocker.patch("subprocess.run", return_value=mock_rofi)
+        result = runner.invoke(app, ["gui", "pop", "gui"])
+        assert result.exit_code == 0
+        # rofi 以外(コピー/ペースト)は呼ばれない
+        assert mock_run.call_count == 1

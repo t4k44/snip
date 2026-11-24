@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-DB="$HOME/.config/snip/snippets.db"
+DB="${XDG_CONFIG_HOME:-$HOME/.config}/snip/snippets.db"
 TAB="snippets"
+
+# snip 側で一度起動してスキーマができていることが前提。
+# 無い状態で insert すると body 列だけのテーブルができて壊れるため、先に確認する。
+if [[ ! -f "$DB" ]] || ! sqlite3 "$DB" "SELECT trigger FROM $TAB LIMIT 0" 2>/dev/null; then
+  echo "error: $DB に $TAB テーブルがありません。先に snip を一度起動してください" >&2
+  exit 1
+fi
 
 # 1. CopyQ から JSON 形式で全アイテムを取得
 # CopyQアイテムをJSON文字列で取得
@@ -25,13 +32,15 @@ for (var i = 0; i < n; ++i) {
 print("]\n");')
 
 # 2. SQLite に登録
-printf '%s\n' "$ITEMS_JSON" | tee /dev/tty | sqlite-utils insert "$DB" "$TAB" -
+# 今回入れた行だけを後で埋めるため、現在の最大 id を控えておく
+MAX_ID=$(sqlite3 "$DB" "SELECT COALESCE(MAX(id), 0) FROM $TAB")
+printf '%s\n' "$ITEMS_JSON" | sqlite-utils insert "$DB" "$TAB" -
 
-# ブランクの埋め
+# ブランクの埋め(今回入れた行だけ。既存の trigger 空行は触らない)
 sqlite3 "$DB" <<SQL
   UPDATE $TAB
   SET trigger = 'memo', memo = '', tags = '["copyq"]'
-  WHERE trigger = '';
+  WHERE id > $MAX_ID AND trigger = '';
 SQL
 
 # 3. タブを初期化
