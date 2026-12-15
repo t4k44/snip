@@ -404,8 +404,8 @@ wheels = [
 
 [[package]]
 name = "pyutils"
-version = "0.1.2"
-source = { git = "https://github.com/t4k44/pyutils.git?rev=0.1.2#fea490924c4fb680c27b52928278d6ba5cd54974" }
+version = "0.2.0"
+source = { git = "https://github.com/t4k44/pyutils.git?rev=0.2.0#74b006b2c7b6c19f1df8849833967f966dc242d7" }
 dependencies = [
     { name = "rich" },
     { name = "sqlite-utils" },
@@ -478,7 +478,7 @@ wheels = [
 
 [[package]]
 name = "snip"
-version = "0.7.1"
+version = "0.8.0"
 source = { editable = "." }
 dependencies = [
     { name = "pyutils" },
@@ -501,7 +501,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "pyutils", git = "https://github.com/t4k44/pyutils.git?rev=0.1.2" },
+    { name = "pyutils", git = "https://github.com/t4k44/pyutils.git?rev=0.2.0" },
     { name = "rich", specifier = ">=14.3.3" },
     { name = "sqlite-utils", specifier = ">=3.38" },
     { name = "textual", specifier = ">=8.2.5" },
