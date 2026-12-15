@@ -54,3 +54,11 @@ def test_gui_pop_garbage_output(init_db, mocker):
         assert result.exit_code == 0
         # rofi 以外(コピー/ペースト)は呼ばれない
         assert mock_run.call_count == 1
+
+
+def test_gui_one_line():
+    from snip.gui import _one_line
+    assert _one_line("a\tb\nc") == "a b c"
+    assert _one_line(None) == ""
+    assert _one_line("") == ""
+    assert _one_line(123) == "123"

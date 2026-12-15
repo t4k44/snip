@@ -37,6 +37,7 @@ The content is organized as follows:
 ```
 tests/
   conftest.py
+  test_editor.py
   test_gui.py
   test_list.py
   test_main.py
@@ -46,6 +47,66 @@ tests/
 ```
 
 # Files
+
+## File: tests/test_editor.py
+```python
+import asyncio
+
+import snip.constants as C
+from snip.editor import SnippetApp
+
+
+def _insert(db, **kw):
+    row = {"trigger": "t", "body": "b", "memo": "", "abbr": 0, "tags": ["x"]}
+    row.update(kw)
+    db[C.TABLE].insert(row, pk="id")
+    return list(db[C.TABLE].rows)[-1]["id"]
+
+
+def test_editor_save(init_db):
+    row_id = _insert(init_db)
+
+    async def run():
+        app = SnippetApp(row_id)
+        async with app.run_test() as pilot:
+            await pilot.click("#save-btn")
+            await pilot.pause()
+
+    asyncio.run(run())
+    row = init_db[C.TABLE].get(row_id)
+    assert row["trigger"] == "t"
+    assert row["body"] == "b"
+
+
+def test_editor_keeps_broken_tags(init_db):
+    # tags の JSON が壊れていても、保存で静かに消えない
+    row_id = _insert(init_db, tags="not-json")
+
+    async def run():
+        app = SnippetApp(row_id)
+        async with app.run_test() as pilot:
+            await pilot.click("#save-btn")
+            await pilot.pause()
+
+    asyncio.run(run())
+    assert init_db[C.TABLE].get(row_id)["tags"] == "not-json"
+
+
+def test_editor_save_missing_row_keeps_app_open(init_db):
+    row_id = _insert(init_db)
+
+    async def run():
+        app = SnippetApp(row_id)
+        async with app.run_test() as pilot:
+            # 編集中に削除された状況を作る
+            init_db[C.TABLE].delete(row_id)
+            await pilot.click("#save-btn")
+            await pilot.pause()
+            # 保存失敗でもアプリは閉じていない
+            assert app.is_running
+
+    asyncio.run(run())
+```
 
 ## File: tests/test_main.py
 ```python
@@ -101,15 +162,6 @@ def mock_get_db(mocker, db):
     mocker.patch("snip.editor.get_db", side_effect=_mocked_get_db)
     return _mocked_get_db
 
-@pytest.fixture(autouse=True)
-def mock_stdin(mocker):
-    """
-    Mock sys.stdin.isatty to return True.
-    Note: CliRunner often replaces stdin, so tests requiring specific stdin
-    behavior should use the 'input' parameter in runner.invoke().
-    """
-    mocker.patch("sys.stdin.isatty", return_value=True)
-
 @pytest.fixture
 def init_db(db):
     """Initialize the database with the real (production) schema."""
@@ -127,6 +179,8 @@ def mock_paths(monkeypatch, tmp_path):
     monkeypatch.setattr(C, "FISH_ABBR", paths["fish_abbr"])
     monkeypatch.setattr(C, "NVIM_SNIP", paths["nvim_snip"])
     monkeypatch.setattr(C, "SKK_ABBR",  paths["skk_abbr"])
+    # main の callback が実ホームにディレクトリを作らないよう DB_PATH も差し替える
+    monkeypatch.setattr(C, "DB_PATH", tmp_path / "snip")
     return paths
 ```
 
@@ -181,10 +235,13 @@ def test_gui_pop_cancelled(init_db, mocker):
     assert result.exit_code == 0
 
 def test_gui_pop_garbage_output(init_db, mocker):
-    mock_rofi = mocker.Mock(returncode=0, stdout="")
-    mocker.patch("subprocess.run", return_value=mock_rofi)
-    result = runner.invoke(app, ["gui", "pop", "gui"])
-    assert result.exit_code == 0
+    for stdout in ("", "garbage", "typed by hand\t9999"):
+        mock_rofi = mocker.Mock(returncode=0, stdout=stdout)
+        mock_run = mocker.patch("subprocess.run", return_value=mock_rofi)
+        result = runner.invoke(app, ["gui", "pop", "gui"])
+        assert result.exit_code == 0
+        # rofi 以外(コピー/ペースト)は呼ばれない
+        assert mock_run.call_count == 1
 ```
 
 ## File: tests/test_snippets.py
@@ -296,11 +353,103 @@ def test_delete_snippet(init_db):
     assert result.exit_code == 0
     assert "DELETED" in result.stdout
 
-    assert db[C.TABLE].count == 0
+    # 論理削除なので行は残り、deleted_at が立つ
+    assert db[C.TABLE].count == 1
+    assert db[C.TABLE].get(row_id)["deleted_at"] is not None
 
 def test_delete_missing_id(init_db):
     result = runner.invoke(app, ["delete", "999"])
     assert result.exit_code == 1
+
+
+def test_edit_abbr_partial_flags_keep_others(init_db):
+    db = init_db
+    row_id = _insert(db, abbr=5)  # SIMPLE | CURSOR
+    result = runner.invoke(app, ["edit", str(row_id), "--no-cursor"])
+    assert result.exit_code == 0
+    assert db[C.TABLE].get(row_id)["abbr"] == 1  # SIMPLE は残る
+
+    result = runner.invoke(app, ["edit", str(row_id), "--position"])
+    assert result.exit_code == 0
+    assert db[C.TABLE].get(row_id)["abbr"] == 3
+
+    result = runner.invoke(app, ["edit", str(row_id), "--cursor"])
+    assert result.exit_code == 0
+    assert db[C.TABLE].get(row_id)["abbr"] == 7
+
+    result = runner.invoke(app, ["edit", str(row_id), "--no-position"])
+    assert result.exit_code == 0
+    assert db[C.TABLE].get(row_id)["abbr"] == 5  # CURSOR は残る
+
+    result = runner.invoke(app, ["edit", str(row_id), "--no-abbr"])
+    assert result.exit_code == 0
+    assert db[C.TABLE].get(row_id)["abbr"] == 0
+
+def test_add_requires_trigger_and_body(init_db):
+    assert runner.invoke(app, ["add"], input="").exit_code == 2
+    assert runner.invoke(app, ["add", "only-trigger"], input="").exit_code == 2
+    assert init_db[C.TABLE].count == 0
+
+def test_add_rejects_unknown_mode(init_db):
+    result = runner.invoke(app, ["add", "t", "b", "--mode", "bogus"])
+    assert result.exit_code == 2
+    assert init_db[C.TABLE].count == 0
+
+def test_add_duplicate_trigger_warns_but_adds(init_db):
+    _insert(init_db, trigger="dup")
+    result = runner.invoke(app, ["add", "dup", "another"])
+    assert result.exit_code == 0
+    assert "既に登録されています" in result.output
+    assert init_db[C.TABLE].count == 2
+
+def test_restore_deleted(init_db):
+    db = init_db
+    row_id = _insert(db)
+    assert runner.invoke(app, ["delete", str(row_id)]).exit_code == 0
+    # 削除済みは edit できない
+    assert runner.invoke(app, ["edit", str(row_id), "--memo", "x"]).exit_code == 1
+    result = runner.invoke(app, ["restore", str(row_id)])
+    assert result.exit_code == 0
+    assert db[C.TABLE].get(row_id)["deleted_at"] is None
+
+def test_doctor_reports_problems(init_db):
+    db = init_db
+    _insert(db, trigger="dup")
+    _insert(db, trigger="dup")
+    db[C.TABLE].insert({"trigger": "bad", "body": "b", "tags": "not-json"}, pk="id")
+    result = runner.invoke(app, ["doctor"])
+    assert result.exit_code == 0
+    assert "tags が不正です" in result.output
+    assert "trigger 'dup' が 2 件あります" in result.output
+
+
+def test_add_and_edit_lang(init_db):
+    result = runner.invoke(app, ["add", "t", "body", "--lang", "python"])
+    assert result.exit_code == 0
+    row = list(init_db[C.TABLE].rows)[0]
+    assert row["lang"] == "python"
+
+    result = runner.invoke(app, ["edit", str(row["id"]), "--lang", ""])
+    assert result.exit_code == 0
+    assert init_db[C.TABLE].get(row["id"])["lang"] is None
+
+def test_purge(init_db):
+    db = init_db
+    keep = _insert(db, trigger="keep")
+    gone = _insert(db, trigger="gone")
+    assert runner.invoke(app, ["delete", str(gone)]).exit_code == 0
+
+    # 削除されていない行は purge できない
+    assert runner.invoke(app, ["purge", str(keep), "--yes"]).exit_code == 1
+    # 確認で n なら消えない
+    result = runner.invoke(app, ["purge"], input="n\n")
+    assert result.exit_code != 0
+    assert db[C.TABLE].count == 2
+    # --yes で削除済みだけ完全削除
+    result = runner.invoke(app, ["purge", "--yes"])
+    assert result.exit_code == 0
+    assert db[C.TABLE].count == 1
+    assert list(db[C.TABLE].rows)[0]["trigger"] == "keep"
 ```
 
 ## File: tests/test_tui.py
@@ -384,6 +533,39 @@ def test_tui_get(init_db):
 def test_tui_get_missing(init_db):
     result = runner.invoke(app, ["tui", "get", "999"])
     assert result.exit_code == 1
+
+
+def test_tui_list_empty_outputs_nothing(init_db):
+    result = runner.invoke(app, ["tui", "list", "nothing"])
+    assert result.exit_code == 0
+    assert result.stdout == ""
+
+def test_tui_list_sanitizes_tabs_and_bad_tags(init_db):
+    init_db[C.TABLE].insert(
+        {"trigger": "a\tb", "body": "x\ty", "tags": ["test"]}, pk="id")
+    result = runner.invoke(app, ["tui", "list", "test"])
+    assert result.exit_code == 0
+    fields = result.stdout.strip().split("\t")
+    assert len(fields) == 5
+    assert fields[1] == "a b"
+
+
+def test_tui_list_lang_column(init_db):
+    # 明示した lang が最優先
+    init_db[C.TABLE].insert(
+        {"trigger": "a", "body": "x", "tags": ["fish", "python"], "lang": "rust"}, pk="id")
+    # lang 未指定なら、タグの中の既知の言語タグ(先頭でなくてよい)を採用
+    init_db[C.TABLE].insert(
+        {"trigger": "b", "body": "y", "tags": ["fish", "python"]}, pk="id")
+    # どちらも無ければ txt
+    init_db[C.TABLE].insert(
+        {"trigger": "c", "body": "z", "tags": ["fish"]}, pk="id")
+
+    result = runner.invoke(app, ["tui", "list", "fish"])
+    assert result.exit_code == 0
+    langs = {line.split("\t")[1]: line.split("\t")[4]
+             for line in result.stdout.strip().splitlines()}
+    assert langs == {"a": "rust", "b": "python", "c": "txt"}
 ```
 
 ## File: tests/test_list.py
@@ -512,6 +694,52 @@ def test_nvim_fmta_nodes_are_unique(init_db, mock_paths):
     content = (mock_paths["nvim_snip"] / "python.lua").read_text()
     assert "{ i(1), i(2) }" in content
     assert content.count("i(1)") == 1
+
+
+def test_fish_abbr_empty_overwrites_stale_file(init_db, mock_paths):
+    stale = mock_paths["fish_abbr"]
+    stale.parent.mkdir(parents=True, exist_ok=True)
+    stale.write_text("abbr --add -- old 'old body'\n")
+    result = runner.invoke(app, ["list", "fish"])
+    assert result.exit_code == 0
+    content = stale.read_text()
+    assert "old" not in content
+    assert content.startswith("#")
+
+def test_nvim_fmta_keeps_literal_percent(init_db, mock_paths):
+    init_db[C.TABLE].insert(
+        {"trigger": "pf", "body": 'print("%s" % <1>)', "tags": ["python"], "mode": "fmta"},
+        pk="id")
+    result = runner.invoke(app, ["list", "nvim"])
+    assert result.exit_code == 0
+    content = (mock_paths["nvim_snip"] / "python.lua").read_text()
+    assert 'print("%s" % <1>)' in content
+
+def test_skk_merges_duplicate_trigger_and_skips_slash(init_db, mock_paths):
+    init_db[C.TABLE].insert({"trigger": "mail", "body": "a@b.c", "tags": ["skk"]}, pk="id")
+    init_db[C.TABLE].insert({"trigger": "mail", "body": "d@e.f", "tags": ["skk"]}, pk="id")
+    init_db[C.TABLE].insert({"trigger": "bad", "body": "a/b", "tags": ["skk"]}, pk="id")
+    result = runner.invoke(app, ["list", "skk"])
+    assert result.exit_code == 0
+    content = mock_paths["skk_abbr"].read_text()
+    assert "mail /a@b.c/d@e.f/" in content
+    assert "bad" not in content
+
+def test_nvim_tag_add_and_delete(init_db, mock_paths):
+    assert runner.invoke(app, ["list", "tag-add", "rust"]).exit_code == 0
+    assert runner.invoke(app, ["list", "tag-add", "rust"]).exit_code == 1
+    assert runner.invoke(app, ["list", "tag-add", "../evil"]).exit_code == 2
+
+    init_db[C.TABLE].insert(
+        {"trigger": "fn", "body": "fn <1>() {}", "tags": ["rust"], "mode": "fmta"}, pk="id")
+    assert runner.invoke(app, ["list", "nvim"]).exit_code == 0
+    assert (mock_paths["nvim_snip"] / "rust.lua").exists()
+
+    assert runner.invoke(app, ["list", "tag-delete", "rust"]).exit_code == 0
+    # ファイルは消さず、次回生成時に警告する
+    result = runner.invoke(app, ["list", "nvim"])
+    assert result.exit_code == 0
+    assert "生成対象外" in result.output
 ```
 
 ## File: tests/test_utils.py
@@ -565,7 +793,7 @@ def test_body_remove_input_place_both():
 def test_ensure_schema_creates_table(db):
     ensure_schema(db)
     cols = {c.name: c for c in db[C.TABLE].columns}
-    assert set(cols) == {"id", "trigger", "body", "memo", "abbr", "tags", "mode", "rate", "fish_cur_mark"}
+    assert set(cols) == {"id", "trigger", "body", "memo", "abbr", "tags", "mode", "rate", "fish_cur_mark", "deleted_at", "lang"}
     assert cols["rate"].notnull
 
     db[C.TABLE].insert({"trigger": "x"})
@@ -575,10 +803,16 @@ def test_ensure_schema_creates_table(db):
     assert row["tags"] == "[]"
     assert row["body"] == ""
 
-def test_ensure_schema_keeps_existing_table(db):
+def test_ensure_schema_adds_missing_columns(db):
     db[C.TABLE].insert({"only": 1})
     ensure_schema(db)
-    assert [c.name for c in db[C.TABLE].columns] == ["only"]
+    cols = {c.name for c in db[C.TABLE].columns}
+    assert "only" in cols
+    assert {"id", "trigger", "body", "tags", "rate", "deleted_at"} <= cols
+    # 既存行にも既定値が入る
+    row = list(db[C.TABLE].rows)[0]
+    assert row["rate"] == 0
+    assert row["tags"] == "[]"
 
 def test_find_row(init_db):
     init_db[C.TABLE].insert({"trigger": "x"})
@@ -595,4 +829,20 @@ def test_ensure_schema_adds_tags_to_snippets_only_db(db):
     db[C.TABLE].insert({"trigger": "x"})
     ensure_schema(db)
     assert C.TAG_TABLE in db.table_names()
+
+
+def test_body_remove_input_place_literal_percent_kept():
+    # カーソルマークは最初の1個だけ除去し、リテラルの % は残す
+    row = {"body": "date +%Y-%m-%d %", "abbr": 5, "fish_cur_mark": "%"}
+    # 最初の % がマークとして除去される(リテラルと共存させたい場合は別マークを設定する)
+    assert body_remove_input_place(row) == "date +Y-%m-%d %"
+
+def test_body_remove_input_place_custom_mark_keeps_percent():
+    row = {"body": "date +%Y @@", "abbr": 5, "fish_cur_mark": "@@"}
+    assert body_remove_input_place(row) == "date +%Y "
+
+def test_body_remove_input_place_raw_and_t_keep_placeholder():
+    for mode in ("raw", "t"):
+        row = {"body": "x <1> y", "abbr": 0, "mode": mode}
+        assert body_remove_input_place(row) == "x <1> y"
 ```

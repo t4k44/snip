@@ -110,3 +110,10 @@ def test_tui_list_lang_column(init_db):
     langs = {line.split("\t")[1]: line.split("\t")[4]
              for line in result.stdout.strip().splitlines()}
     assert langs == {"a": "rust", "b": "python", "c": "txt"}
+
+
+def test_tui_one_line():
+    from snip.tui import _one_line
+    assert _one_line("a\tb\nc") == "a b c"
+    assert _one_line(None) == ""
+    assert _one_line("") == ""

@@ -168,3 +168,32 @@ def test_nvim_tag_add_and_delete(init_db, mock_paths):
     result = runner.invoke(app, ["list", "nvim"])
     assert result.exit_code == 0
     assert "生成対象外" in result.output
+
+
+def test_lua_str_escapes():
+    from snip.list import _lua_str
+    assert _lua_str("plain") == '"plain"'
+    assert _lua_str('a"b') == '"a\\"b"'
+    assert _lua_str("a\\b") == '"a\\\\b"'
+    assert _lua_str("a\nb\rc\td") == '"a\\nb\\rc\\td"'
+    # 制御文字は10進エスケープ、空白(0x20)はそのまま
+    assert _lua_str("\x01\x1f ") == '"\\001\\031 "'
+
+
+def test_lua_long_str():
+    from snip.list import _lua_long_str
+    assert _lua_long_str("body") == "[==[body]==]"
+    # 先頭改行は長括弧で無視される分を余分に付ける
+    assert _lua_long_str("\nbody") == "[==[\n\nbody]==]"
+    # 本文中の閉じ括弧と衝突しないレベルまで = を増やす
+    assert _lua_long_str("a]==]b") == "[===[a]==]b]===]"
+    assert _lua_long_str("a]==]b]===]c") == "[====[a]==]b]===]c]====]"
+
+
+def test_warn_duplicates(capsys):
+    from snip.list import _warn_duplicates
+    _warn_duplicates(["a", "b"], "fish")
+    assert capsys.readouterr().err == ""
+    _warn_duplicates(["a", "a"], "fish")
+    err = capsys.readouterr().err
+    assert "fish" in err and "'a'" in err and "2" in err

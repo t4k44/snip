@@ -202,3 +202,67 @@ def test_purge(init_db):
     assert result.exit_code == 0
     assert db[C.TABLE].count == 1
     assert list(db[C.TABLE].rows)[0]["trigger"] == "keep"
+
+
+def test_abbr_value_partial_updates():
+    from snip.models import AbbrFlag
+    from snip.snippets import _abbr_value
+    simple = AbbrFlag.SIMPLE.value
+    pos = AbbrFlag.POSITION_ANYWHERE.value
+    cur = AbbrFlag.SET_CURSOR.value
+    assert _abbr_value(None, None, None, current=simple) is None
+    assert _abbr_value(False, None, None, current=simple | pos | cur) == 0
+    # 指定したビットだけ変わり、他は保持される
+    assert _abbr_value(None, True, None, current=simple | cur) == simple | pos | cur
+    assert _abbr_value(None, False, None, current=simple | pos) == simple
+    assert _abbr_value(None, None, False, current=simple | cur) == simple
+    # position/cursor を有効にすると SIMPLE も立つ
+    assert _abbr_value(None, None, True) == simple | cur
+    assert _abbr_value(None, True, None, current=0) == simple | pos
+    # 全て無効化したら SIMPLE は立たない
+    assert _abbr_value(None, None, False, current=0) == 0
+    assert _abbr_value(True, None, None, current=0) == simple
+    # current 省略時は 0 から始まる
+    assert _abbr_value(None, None, False) == 0
+
+
+def test_validate_mode(capsys):
+    import pytest
+    import typer
+
+    from snip.snippets import _validate_mode
+    assert _validate_mode(None) is None
+    assert _validate_mode("") is None
+    assert _validate_mode("fmta") == "fmta"
+    with pytest.raises(typer.Exit) as excinfo:
+        _validate_mode("bogus")
+    assert excinfo.value.exit_code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "t/fmta/raw" in captured.err
+    assert "bogus" in captured.err
+
+
+def test_strip_one_newline():
+    from snip.snippets import _strip_one_newline
+    assert _strip_one_newline("abc") == "abc"
+    assert _strip_one_newline("abc\n") == "abc"
+    assert _strip_one_newline("abc\r\n") == "abc"
+    assert _strip_one_newline("abc\n\n") == "abc\n"
+    assert _strip_one_newline(" abc \n") == " abc "
+
+
+def test_warn_duplicate_trigger_message(init_db, capsys):
+    from snip.snippets import _warn_duplicate_trigger
+    _insert(init_db, trigger="dup")
+    _insert(init_db, trigger="dup")
+    _warn_duplicate_trigger(init_db, "dup")
+    err = capsys.readouterr().err
+    assert "'dup'" in err
+    assert "1, 2" in err
+    # 自分自身は重複に数えない
+    _warn_duplicate_trigger(init_db, "dup", exclude_id=1)
+    err = capsys.readouterr().err
+    assert "id: 2" in err
+    _warn_duplicate_trigger(init_db, "unique")
+    assert capsys.readouterr().err == ""

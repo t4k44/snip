@@ -173,4 +173,4 @@ uv run ruff check --fix
 
 ## License
 
-[LICENSE](LICENSE.md)
+[MIT License](LICENSE.md)
