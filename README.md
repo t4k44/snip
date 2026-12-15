@@ -1,5 +1,9 @@
 # snip
 
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+[![tests](https://github.com/t4k44/snip/actions/workflows/tests.yml/badge.svg)](https://github.com/t4k44/snip/actions/workflows/tests.yml)
+[![python: 3.14+](https://img.shields.io/badge/python-3.14%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
+
 `snip`は、スニペットを管理するためのコマンドラインツールです。`fzf`、`rofi`、`fish`、`nvim`、`skk`と連携してスニペットの追加、編集、検索、展開を効率的に行えます。
 
 ## Features
