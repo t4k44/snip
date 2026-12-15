@@ -6,18 +6,20 @@
 [![mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/t4k44/snip/main/badges/mutation.json)](https://github.com/t4k44/snip/blob/main/badges/mutation.json)
 [![python: 3.14+](https://img.shields.io/badge/python-3.14%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 
-`snip`は、スニペットを管理するためのコマンドラインツールです。`fzf`、`rofi`、`fish`、`nvim`、`skk`と連携してスニペットの追加、編集、検索、展開を効率的に行えます。
+English | [日本語](README.ja.md)
+
+`snip` is a command-line tool for managing snippets in a single SQLite database. It integrates with `fzf`, `rofi`, `fish`, `nvim`, and `skk` to add, edit, search, and expand snippets efficiently.
 
 ## Features
 
-- **スニペットの追加・編集**: コマンドラインから簡単にスニペットを追加・更新できます。
-- **FZF連携**: `sk`（skim）を使ってインタラクティブにスニペットを検索し、選択したスニペットをコマンドラインに挿入します。
-  - fish用の連携関数は [scripts/snip_fzf.fish](scripts/snip_fzf.fish) を参照（下記「`snip_fzf` (fish連携)」）。
-- **Rofi連携**: `rofi`を使ってスニペットを選択し、クリップボード経由でコピー＆ペーストします。
-- **fish abbr連携**: fish shellのabbr（略語）としてスニペットを自動生成します。
-- **Neovim (LuaSnip)連携**: NeovimのLuaSnip形式でスニペットを自動生成します。
-- **SKK連携**: SKKの辞書形式でスニペットを自動生成します。
-- **SQLiteデータベース**: スニペットはSQLiteデータベースで管理されます。
+- **Add and edit snippets**: Add and update snippets easily from the command line.
+- **fzf integration**: Search snippets interactively with `sk` (skim) and insert the selected snippet into your command line.
+  - See [scripts/snip_fzf.fish](scripts/snip_fzf.fish) for the fish integration function (see "`snip_fzf` (fish integration)" below).
+- **rofi integration**: Select a snippet with `rofi` and copy & paste it via the clipboard.
+- **fish abbr integration**: Generate snippets as fish shell abbreviations (abbr).
+- **Neovim (LuaSnip) integration**: Generate snippets in Neovim's LuaSnip format.
+- **SKK integration**: Generate snippets in SKK dictionary format.
+- **SQLite database**: Snippets are stored in an SQLite database.
 
 ## Installation
 
@@ -33,159 +35,180 @@ uv tool install .
 
 ## Usage
 
-### `snip` (基本コマンド)
+### `snip` (basic commands)
 
 ```bash
-# スニペットの追加 (引数または標準入力)
+# Add a snippet (from arguments or standard input)
 snip add TRIGGER_NAME "BODY CONTENT" -t TAG1,TAG2 -m "MEMO"
 echo "multiline body" | snip add TRIGGER_NAME -t TAG1
 
-# スニペットの編集 (ID指定)
+# Edit a snippet (by ID)
 snip edit 123 --body "NEW BODY" --tags NEW_TAG
 
-# 標準入力から body を更新
+# Update the body from standard input
 echo "NEW BODY" | snip edit 123 --body -
 
-# スニペットの削除 (論理削除。snip restore 123 で戻せる)
+# Delete a snippet (logical delete; restore with snip restore 123)
 snip delete 123
 
-# DBの点検 (不正なtags、空のtrigger/body、重複triggerなど)
+# Check the DB (invalid tags, empty trigger/body, duplicate triggers, etc.)
 snip doctor
 
-# 論理削除したスニペットの完全削除 (ID省略で全件、確認あり)
+# Permanently delete logically deleted snippets (all if ID omitted, with confirmation)
 snip purge [123]
 ```
 
-`add` / `edit` の主なオプション:
+Main options for `add` / `edit`:
 
-- `-t, --tags TAG1,TAG2`: タグ（カンマ区切り）
-- `-m, --memo TEXT`: メモ
-- `-M, --mode t|fmta|raw`: Neovim (LuaSnip) 用モード（空文字で解除）
-- `-a, --abbr / --no-abbr`: fish abbr を有効化
-- `-p, --position / --no-position`: fish abbr の anywhere 化
-- `-c, --cursor / --no-cursor`: fish abbr のカーソル位置指定
-- `-C, --csr-mark MARK`: カーソル位置指定マーク（既定 `%`、空文字で解除）
-- `-l, --lang LANG`: プレビュー色付け用の言語（未指定時はタグから推定、空文字で解除）
+- `-t, --tags TAG1,TAG2`: Tags (comma-separated)
+- `-m, --memo TEXT`: Memo
+- `-M, --mode t|fmta|raw`: Mode for Neovim (LuaSnip) (empty string to clear)
+- `-a, --abbr / --no-abbr`: Enable the fish abbr
+- `-p, --position / --no-position`: Make the fish abbr work anywhere on the command line
+- `-c, --cursor / --no-cursor`: Set the cursor position for the fish abbr
+- `-C, --csr-mark MARK`: Cursor position mark (default `%`, empty string to clear)
+- `-l, --lang LANG`: Language for syntax highlighting in previews (inferred from tags if omitted, empty string to clear)
 
-abbr 系フラグは、指定したものだけが変更され、他は保持されます。
+For the abbr flags, only the ones you specify are changed; the rest are kept as they are.
 
-### `list` コマンド
+### `list` command
 
-スニペットを一覧表示したり、fish abbrを生成したりします。
+List snippets and generate files for other tools.
 
 ```bash
-# 指定したタグのチートシートを表示
-snip list cheat-sheet MY_TAG    # 短縮形 cs
+# Show a cheat sheet for the given tag
+snip list cheat-sheet MY_TAG    # short form: cs
 
-# fish shell の略語 (abbr) ファイルを生成
+# Generate the fish shell abbreviation (abbr) file
 snip list fish
 
-# SKK辞書 / Neovim (LuaSnip) 用ファイルを生成
+# Generate files for SKK / Neovim (LuaSnip)
 snip list skk
 snip list nvim
 
-# nvim用タグ (tagsテーブル) の管理。ここにあるタグだけ <tag>.lua が生成される
+# Manage nvim tags (tags table). Only tags listed here get a <tag>.lua file
 snip list tags
 snip list tag-add rust
 snip list tag-delete rust
 ```
 
-### `tui` コマンド (fzf/sk等との連携用)
+### `tui` command (for fzf/sk integration)
 
-TUIセレクタ（`fzf`や`sk`）から呼び出すための低レベルコマンドです。
-参考: `./scripts/snip_fzf.fish`
+Low-level commands meant to be called from a TUI selector (`fzf` or `sk`).
+See also: `./scripts/snip_fzf.fish`
 
 ```bash
-# fzfに渡すためのタブ区切り一覧を出力
+# Output a tab-separated list to feed to fzf
 snip tui list TAG
 
-# 指定IDのスニペットのプレビューを表示
+# Show a preview of the snippet with the given ID
 snip tui preview 123
 
-# 指定IDのスニペット本文を取得 (使用回数カウントアップ)
+# Get the body of the snippet with the given ID (increments the use count)
 snip tui get 123
 
-# 指定IDのスニペット本文を編集
+# Edit the body of the snippet with the given ID
 snip tui edit 123
 ```
 
-### snip_fzf (fish連携)
+### snip_fzf (fish integration)
 
-scripts/snip_fzf.fishは、snip tui系コマンドとsk (skim) を組み合わせたfish関数です。スニペットの検索・挿入・編集・削除を一つのセレクタ上で行えます。
+scripts/snip_fzf.fish is a fish function that combines the `snip tui` commands with sk (skim). You can search, insert, edit, and delete snippets from a single selector.
 
-#### 準備
+#### Setup
 
 ```fish
 mkdir -p ~/.config/fish/functions
 cp scripts/{snip_fzf,_debug_log}.fish ~/.config/fish/functions/
 ```
 
-- `sk` (skim) を使用しています。`fzf`とオプションの互換性が高く、冒頭の `set cmd sk` を置き換えることで動作する見込みです（未検証）。
+- It uses `sk` (skim). Since its options are highly compatible with `fzf`, replacing `set cmd sk` at the top should make it work with fzf as well (untested).
 
-#### 使い方
+#### Usage
 
 ```fish
-snip_fzf          # タグ fish のスニペットを表示
-snip_fzf python   # 引数は snip tui list にそのまま渡される
-bind \cs snip_fzf # キーバインド例 (config.fish)
+snip_fzf          # Show snippets with the "fish" tag
+snip_fzf python   # Arguments are passed through to snip tui list
+bind \cs snip_fzf # Example key binding (config.fish)
 ```
 
-| キー | 動作 |
+| Key | Action |
 | --- | --- |
-| Enter | snip tui get IDで本文を取得し、コマンドラインに挿入（使用回数が加算される） |
-| Ctrl-e | snip tui edit IDでTUIエディタを開く。終了後に一覧へ戻る |
-| Ctrl-d | snip delete IDで削除。終了後に一覧へ戻る |
+| Enter | Get the body with snip tui get ID and insert it into the command line (use count is incremented) |
+| Ctrl-e | Open the TUI editor with snip tui edit ID. Returns to the list when done |
+| Ctrl-d | Delete with snip delete ID. Returns to the list when done |
 
-右側のプレビューにはsnip tui preview IDの結果（本文・メモ・タグ）が表示されます。
+The preview on the right shows the output of snip tui preview ID (body, memo, and tags).
 
+### `gui` command
 
-### `gui` コマンド
+Meant to be bound to a key in a GUI environment (window manager): it pops up rofi so you can select a snippet, then copy & pastes it via the clipboard. The default tag is `name`.
 
 ```bash
-# Rofiを起動してスニペットを選択し、クリップボードにコピー＆ペースト
+# Pop up rofi with snippets tagged "name" (default)
+snip gui
+
+# Specify a tag
 snip gui pop TAG
+```
+
+Example key bindings:
+
+```ini
+# Hyprland
+bind = $mod, S, exec, ~/.local/bin/snip gui
+```
+
+```lua
+-- Hyprland
+hl.bind(mod .. " + S", hl.dsp.exec_cmd("~/.local/bin/snip gui"))
+```
+
+```ini
+# sway (and i3)
+bindsym $mod+s exec ~/.local/bin/snip gui
 ```
 
 ## Development
 
-### ファイル構成
+### File layout
 
-- `src/snip/main.py`: CLIのエントリポイント（Typer）。
-- `src/snip/models.py`: `AbbrFlag` などの共通定数。
-- `src/snip/editor.py`: `snip tui edit` 用の Textual エディタ。
-- `src/snip/snippets.py`: `add`, `edit`, `delete` コマンドの実装。
-- `src/snip/list.py`: `list cs`, `list fish`, `list skk`, `list nvim`, nvim用タグ管理コマンドの実装。
-- `src/snip/tui.py`: `fzf`連携用のサブコマンド群。
-- `src/snip/gui.py`: `rofi`連携用のサブコマンド。
-- `src/snip/utils.py`: 共通のユーティリティ関数。
-- `src/snip/constants.py`: パスやDB構成の定義。
+- `src/snip/main.py`: CLI entry point (Typer).
+- `src/snip/models.py`: Shared constants such as `AbbrFlag`.
+- `src/snip/editor.py`: Textual editor for `snip tui edit`.
+- `src/snip/snippets.py`: Implementation of the `add`, `edit`, and `delete` commands.
+- `src/snip/list.py`: Implementation of `list cs`, `list fish`, `list skk`, `list nvim`, and the nvim tag management commands.
+- `src/snip/tui.py`: Subcommands for fzf integration.
+- `src/snip/gui.py`: Subcommands for rofi integration.
+- `src/snip/utils.py`: Shared utility functions.
+- `src/snip/constants.py`: Path and DB configuration.
 
 ### Testing
 
-`pytest` を使用してテストを実行します。
+Tests are run with `pytest`.
 
 ```bash
-# 全てのテストを実行
+# Run all tests
 uv run pytest
 
-# カバレッジを表示
+# Show coverage
 uv run pytest --cov=src --cov-report=term-missing
 
 # lint check
 uv run ruff check --fix
 ```
 
-テスト環境ではインメモリDBを使用し、実際のファイルやデータベースを書き換えることなく動作を確認できます。
+The test environment uses an in-memory DB, so tests run without modifying real files or databases.
 
-### バッジの更新
+### Updating the badges
 
-coverage / mutation バッジは、ローカルで計測して `badges/*.json` をコミットする方式です（CI では回しません）。
+The coverage / mutation badges are measured locally and committed as `badges/*.json` (they are not run in CI).
 
 ```bash
-# 両方更新（mutation は数分かかります）
+# Update both (mutation takes a few minutes)
 uv run python scripts/update_badges.py
 
-# 片方だけ
+# Update only one
 uv run python scripts/update_badges.py --only coverage
 uv run python scripts/update_badges.py --only mutation
 ```
