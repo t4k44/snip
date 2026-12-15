@@ -1,7 +1,9 @@
 # snip
 
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
+[![license: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE.md)
 [![tests](https://github.com/t4k44/snip/actions/workflows/tests.yml/badge.svg)](https://github.com/t4k44/snip/actions/workflows/tests.yml)
+[![coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/t4k44/snip/main/badges/coverage.json)](https://github.com/t4k44/snip/blob/main/badges/coverage.json)
+[![mutation](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/t4k44/snip/main/badges/mutation.json)](https://github.com/t4k44/snip/blob/main/badges/mutation.json)
 [![python: 3.14+](https://img.shields.io/badge/python-3.14%2B-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 
 `snip`は、スニペットを管理するためのコマンドラインツールです。`fzf`、`rofi`、`fish`、`nvim`、`skk`と連携してスニペットの追加、編集、検索、展開を効率的に行えます。
@@ -174,6 +176,19 @@ uv run ruff check --fix
 ```
 
 テスト環境ではインメモリDBを使用し、実際のファイルやデータベースを書き換えることなく動作を確認できます。
+
+### バッジの更新
+
+coverage / mutation バッジは、ローカルで計測して `badges/*.json` をコミットする方式です（CI では回しません）。
+
+```bash
+# 両方更新（mutation は数分かかります）
+uv run python scripts/update_badges.py
+
+# 片方だけ
+uv run python scripts/update_badges.py --only coverage
+uv run python scripts/update_badges.py --only mutation
+```
 
 ## License
 

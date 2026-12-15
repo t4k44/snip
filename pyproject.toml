@@ -65,3 +65,8 @@ version_scheme = "pep440"
 version_provider = "uv"
 update_changelog_on_bump = true
 major_version_zero = true
+
+[tool.mutmut]
+source_paths = ["src/snip/"]
+pytest_add_cli_args_test_selection = ["tests/"]
+also_copy = ["scripts/"]

@@ -12,3 +12,5 @@ wheels/
 snip.py.md
 log/
 .coverage
+/coverage.json
+mutants/
